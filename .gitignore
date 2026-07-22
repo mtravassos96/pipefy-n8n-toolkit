@@ -1,0 +1,10 @@
+.env
+node_modules/
+# scratch files the scripts create
+.disc.json
+.disc.xlsx
+.disc_rx/
+.tf.json
+.sbx.json
+.sandbox_pipes.json
+*.log

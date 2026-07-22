@@ -1,0 +1,516 @@
+{
+  "name": "SCAFFOLD — Report → Loop → Action (Pipefy)",
+  "nodes": [
+    {
+      "id": "sch_trigger",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -820,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 8
+            },
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 11
+            },
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "rep_export",
+      "name": "Request Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -600,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pipefy.com/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"query\": \"mutation { exportPipeReport(input: { pipeId: \" + $('Config').item.json.pipeId + \", pipeReportId: \" + $('Config').item.json.reportId + \" }) { pipeReportExport { id } } }\" } }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "REPLACE_PIPE_CRED_ID",
+          "name": "pipe"
+        }
+      }
+    },
+    {
+      "id": "rep_wait",
+      "name": "Wait for generation",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -380,
+        0
+      ],
+      "webhookId": "scaffold-wait",
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "rep_url",
+      "name": "Report URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pipefy.com/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"query\": \"{ pipeReportExport(id: \" + $json.export_id + \") { fileURL finishedAt } }\" } }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "REPLACE_PIPE_CRED_ID",
+          "name": "pipe"
+        }
+      }
+    },
+    {
+      "id": "rep_dl",
+      "name": "Download",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.fileURL }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "rep_extract",
+      "name": "Extract (xlsx)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      }
+    },
+    {
+      "id": "loop",
+      "name": "Loop",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "fim",
+      "name": "Done",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        740,
+        -140
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "prep",
+      "name": "Prepare data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// map the report columns (keys = xlsx header, which depends on your report's language)\nconst it = $input.first().json;\nconst cardId = String(it['Code'] ?? '').trim();\n// const cnpj = String(it['CNPJ'] ?? '').replace(/\\D/g,'');\nreturn [{ json: { cardId } }];"
+      }
+    },
+    {
+      "id": "acao",
+      "name": "PER-CARD ACTION (replace)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        960,
+        120
+      ],
+      "notes": "Replace with: API calls / updateFieldsValues / updateCard / moveCardToPhase. Use $('Prepare data').item.json.cardId. Wire the output back into Loop.",
+      "parameters": {}
+    },
+    {
+      "id": "err_trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -820,
+        320
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "err_slack",
+      "name": "error - slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -600,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/triggers/REPLACE_SLACK_TRIGGER_URL",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "=An error occurred in project __PROJECT_NAME__: {{ $json.execution.url }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "rep_if",
+      "name": "Report ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -40,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ready }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sticky_poll",
+      "name": "Sticky Poll",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -230
+      ],
+      "parameters": {
+        "width": 540,
+        "height": 180,
+        "content": "## Report poll + GUARD (no blind Wait, no infinite loop)\nexport → **Wait ~15s** → Prep poll → query `pipeReportExport{ finishedAt fileURL }` → **Evaluate** → IF ready?\n- **ready** → Download\n- **not yet** → increment `attempt` and go back to Wait, UP TO `Config.pollMaxAttempts`\n- **exceeded the cap** → `throw` (real error) → Error Trigger → Slack. ⚠️ \"false\" is not an error and does NOT hit the tracker on its own — hence the guard (a runaway poll loop burns export quota — guard against it).\nThe counter travels in the item (`attempt`), recovered via `$('Prep poll').item.json` (survives the httpRequest)."
+      }
+    },
+    {
+      "id": "rep_cfg",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -700,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Config: the single place to change the flow's IDs (confirm with discovery.js).\nreturn [{ json: {\n  pipeId: \"__PIPE_ID__\",\n  reportId: \"__REPORT_ID__\",\n  projectName: \"__PROJECT_NAME__\",\n  pollMaxAttempts: 20   // 20 x ~15s = ~5 min before aborting (becomes a Slack error)\n} }];"
+      }
+    },
+    {
+      "id": "rep_cfg_sticky",
+      "name": "Sticky Config",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -740,
+        120
+      ],
+      "parameters": {
+        "width": 300,
+        "height": 120,
+        "content": "### Config\nThe flow's IDs in one place. Nodes reference `$('Config').item.json.pipeId` etc. Change them here, not scattered around."
+      }
+    },
+    {
+      "id": "rep_prep",
+      "name": "Prep poll",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -280,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Recover the export id and the attempt number (both travel in the item through the loop).\nconst exportId = $json.data?.exportPipeReport?.pipeReportExport?.id || $json.export_id;\nconst attempt = $json.attempt || 1;\nreturn [{ json: { export_id: exportId, attempt } }];"
+      }
+    },
+    {
+      "id": "rep_eval",
+      "name": "Evaluate generation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// A real error (token/export limit) goes to Error Trigger -> Slack.\nif (!$json.data || !$json.data.pipeReportExport) { throw new Error('Invalid response from Pipefy (token? ~50 exports/day limit?)'); }\nconst e = $json.data.pipeReportExport;\nconst attempt = $('Prep poll').item.json.attempt;\nconst max = $('Config').item.json.pollMaxAttempts;\n// ready: has finishedAt + fileURL\nif (e.finishedAt && e.fileURL) { return [{ json: { ready: true, fileURL: e.fileURL } }]; }\n// not yet: increment and send back to the loop, UP TO the cap\nif (attempt < max) { return [{ json: { ready: false, attempt: attempt + 1, export_id: $('Prep poll').item.json.export_id } }]; }\n// exceeded the cap -> a real error (guard against an infinite loop)\nthrow new Error(`Report did not finish after ${max} attempts (~${max * 15}s). Aborted to avoid an infinite loop.`);"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Report": {
+      "main": [
+        [
+          {
+            "node": "Wait for generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for generation": {
+      "main": [
+        [
+          {
+            "node": "Prep poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report URL": {
+      "main": [
+        [
+          {
+            "node": "Evaluate generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download": {
+      "main": [
+        [
+          {
+            "node": "Extract (xlsx)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract (xlsx)": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare data": {
+      "main": [
+        [
+          {
+            "node": "PER-CARD ACTION (replace)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PER-CARD ACTION (replace)": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "error - slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report ready?": {
+      "main": [
+        [
+          {
+            "node": "Download",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Request Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep poll": {
+      "main": [
+        [
+          {
+            "node": "Report URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate generation": {
+      "main": [
+        [
+          {
+            "node": "Report ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "active": false
+}

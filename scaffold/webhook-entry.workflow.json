@@ -1,0 +1,233 @@
+{
+  "name": "SCAFFOLD — Webhook-entry (Pipefy → action on card)",
+  "nodes": [
+    {
+      "id": "wh",
+      "name": "Webhook (Pipefy calls)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -820,
+        0
+      ],
+      "webhookId": "scaffold-webhook-entry",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "REPLACE_WEBHOOK_PATH",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "norm",
+      "name": "Config + Normalize payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Config (the flow's IDs — the single place to change; confirm with discovery.js) + parse the payload.\n// Pipefy (an automation/button) sends a POST; the payload arrives in $json.body.\nconst body = $json.body || {};\nconst cfg = {\n  pipeId: \"__PIPE_ID__\",\n  // named phases/fields the flow uses:\n  // destPhase: \"__PHASE_ID__\",\n  // fieldX: \"field_slug\",\n};\nreturn [{ json: {\n  ...cfg,\n  card_id: body.card_id,\n  // cnpj: body['CNPJ'],\n  _payload: body\n} }];"
+      }
+    },
+    {
+      "id": "enrich",
+      "name": "Enrich (optional)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        0
+      ],
+      "notes": "Optional (about a third of cases): your internal API, viacep, brasilapi… otherwise remove it.",
+      "parameters": {}
+    },
+    {
+      "id": "acao",
+      "name": "ACTION on card (replace)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        0
+      ],
+      "notes": "Replace with updateCardField/updateFieldsValues/moveCardToPhase. Use $('Config + Normalize payload').item.json.card_id. See GOTCHAS for choosing the mutation.",
+      "parameters": {}
+    },
+    {
+      "id": "respond",
+      "name": "Respond (optional - sync)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        60,
+        0
+      ],
+      "disabled": true,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "err_trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -820,
+        320
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "err_slack",
+      "name": "error - slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -600,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/triggers/REPLACE_SLACK_TRIGGER_URL",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "=Error in the webhook-entry flow: {{ $json.execution.url }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "Sticky Note",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        -320
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 270,
+        "content": "## Webhook entry (Pipefy calls)\nThe most common entry pattern. Pipefy triggers it via a **\"Call URL\" automation** or a **button** on the card.\n\n- **POST**; the payload arrives in **`$json.body`** (e.g. `$json.body.card_id`, `$json.body['CNPJ']`).\n- Configure the Pipefy automation to send **card_id + the fields** the flow uses (most flows do NOT re-query the card — they trust the payload).\n- Paste the webhook's **Production URL** into the automation. **n8n 2.0:** publish the workflow for the production URL to work.\n- Replace `REPLACE_WEBHOOK_PATH` with a unique path (e.g. a UUID)."
+      }
+    },
+    {
+      "id": "Sticky Note1",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        40,
+        -200
+      ],
+      "parameters": {
+        "width": 320,
+        "height": 200,
+        "content": "### SYNCHRONOUS variant (return data)\nDefault = `onReceived` (fire-and-forget). To **return data to the caller** (button/lookup):\n1. On the Webhook: `responseMode` = **Using Respond to Webhook node**.\n2. **Enable** this node.\n⚠️ it holds the connection until it finishes → watch for timeouts on a long flow."
+      }
+    },
+    {
+      "id": "Sticky Note2",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        -200
+      ],
+      "parameters": {
+        "width": 200,
+        "height": 200,
+        "content": "### Auth (optional)\nAbout half of webhooks use auth. On the Webhook: `Authentication` = Header/Basic to protect the URL.\n\n### Lag-free gate\nTo read a card field LIVE before an IF, add an HTTP `card(id){fields}` node (see GOTCHAS)."
+      }
+    },
+    {
+      "id": "Sticky Note3",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        430
+      ],
+      "parameters": {
+        "width": 540,
+        "height": 110,
+        "content": "⚠️ **SCAFFOLD** — a starting point. Wire the credential, the Slack URL, and the path; swap the placeholder nodes for the real calls; do a dry-run before trusting it."
+      }
+    }
+  ],
+  "connections": {
+    "Webhook (Pipefy calls)": {
+      "main": [
+        [
+          {
+            "node": "Config + Normalize payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich (optional)": {
+      "main": [
+        [
+          {
+            "node": "ACTION on card (replace)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION on card (replace)": {
+      "main": [
+        [
+          {
+            "node": "Respond (optional - sync)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "error - slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config + Normalize payload": {
+      "main": [
+        [
+          {
+            "node": "Enrich (optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "active": false
+}

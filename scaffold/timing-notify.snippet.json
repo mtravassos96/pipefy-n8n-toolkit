@@ -1,0 +1,88 @@
+{
+  "name": "SNIPPET — Measure duration + Notify success (Slack)",
+  "nodes": [
+    {
+      "id": "inicio_tempo",
+      "name": "Start — stamp time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Stamp the start instant on the item, so it travels through the flow to the end.\n// (n8n sandbox: new Date() exists; URL/fetch do NOT.)\nreturn items.map(item => ({\n  json: { ...item.json, startTime: new Date().toISOString() }\n}));"
+      }
+    },
+    {
+      "id": "tempo_fluxo",
+      "name": "Flow time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Read the start stamp from the start node BY NAME (don't use $json: the stamp\n// disappears after an httpRequest/loop). Fallbacks: execution start -> now.\nconst startTimestamp = $('Start — stamp time').first().json.startTime\n  ?? $execution.startedAt\n  ?? new Date().toISOString();\n\nconst start = new Date(startTimestamp);\nconst end = new Date();\n\nconst diffMs = end - start;\nconst seconds = Math.floor(diffMs / 1000) % 60;\nconst minutes = Math.floor(diffMs / 1000 / 60) % 60;\nconst hours = Math.floor(diffMs / 1000 / 60 / 60);\nconst totalTimeStr = `${hours}h ${minutes}m ${seconds}s`;\n\nconst itemsProcessed = items.length;\n\nconst dateFormat = {\n  timeZone: 'America/Sao_Paulo',\n  day: '2-digit', month: '2-digit', year: 'numeric',\n  hour: '2-digit', minute: '2-digit', second: '2-digit'\n};\nconst startStr = start.toLocaleString('en-GB', dateFormat);\nconst endStr = end.toLocaleString('en-GB', dateFormat);\n\n// Clickable link to the execution (swap the base for your workspace URL).\nconst baseUrl = 'https://YOUR-WORKSPACE.app.n8n.cloud';\nconst flowLink = `${baseUrl}/workflow/${$workflow.id}/executions/${$execution.id}`;\n\nreturn [{\n  json: {\n    start: startStr,\n    end: endStr,\n    totalTime: totalTimeStr,\n    totalTimeMs: diffMs,\n    itemsProcessed,\n    flowLink\n  }\n}];"
+      }
+    },
+    {
+      "id": "notifica_sucesso",
+      "name": "Notify success",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        20,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/triggers/REPLACE_SLACK_TRIGGER_URL",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "=Success in project __PROJECT_NAME__: {{ $json.flowLink }}\n- Start: {{ $json.start }}\n- End: {{ $json.end }}\n- Total time: {{ $json.totalTime }}\n- Items processed: {{ $json.itemsProcessed }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sticky",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -320
+      ],
+      "parameters": {
+        "width": 860,
+        "height": 300,
+        "color": 6,
+        "content": "## Measure flow duration + notify success (validated live in prod)\n\nIN-FLOW pattern (inside the flow itself, notifies at the end). Complements `timing.js`,\nwhich measures externally via the API after a run.\n\n**How to use (3 nodes):**\n1. `Start — stamp time` — paste right after the trigger/entry. Stamps `startTime` on the item.\n2. `Flow time` — paste at the END, before the notify. Computes duration + formats + builds the link.\n3. `Notify success` — POST to Slack. Replace `REPLACE_SLACK_TRIGGER_URL` and `__PROJECT_NAME__`.\n\n⚠️ The end node reads the start stamp BY NAME (`$('Start — stamp time')`). Do NOT use `$json`:\nthe stamp disappears after an httpRequest or inside a loop (splitInBatches). If you rename\nthe start node, adjust the reference in the code.\n⚠️ Swap `YOUR-WORKSPACE.app.n8n.cloud` (in the `Flow time` node) for your workspace URL.\nPair it with the `error-slack` snippet to also cover the error path."
+      }
+    }
+  ],
+  "connections": {
+    "Flow time": {
+      "main": [
+        [
+          {
+            "node": "Notify success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

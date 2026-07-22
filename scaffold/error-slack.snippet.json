@@ -1,0 +1,57 @@
+{
+  "name": "SNIPPET — Error Trigger → Slack",
+  "nodes": [
+    {
+      "id": "err_trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-600, 0],
+      "parameters": {}
+    },
+    {
+      "id": "err_slack",
+      "name": "error - slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/triggers/REPLACE_SLACK_TRIGGER_URL",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "=An error occurred in project __PROJECT_NAME__: {{ $json.execution.url }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sticky",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, -200],
+      "parameters": {
+        "width": 520,
+        "height": 170,
+        "content": "## Standard error handling (every workflow should have it)\nCopy these 2 nodes into your workflow. Change only 2 things:\n1. `REPLACE_SLACK_TRIGGER_URL` → your team's Slack trigger URL. It's usually the SAME channel across flows; keep it in the team `.env` as `SLACK_ERROR_TRIGGER_URL` (don't commit the real value: it's a secret). Only use a different URL if the project needs a different channel.\n2. `__PROJECT_NAME__` → your project's name.\nNo credential needed: the trigger URL already authenticates. The Error Trigger catches ANY workflow error and posts to Slack with the execution link.\n⚠️ n8n 2.0: the Error Trigger only fires on a PRODUCTION (published) execution — not on a manual test."
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          { "node": "error - slack", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

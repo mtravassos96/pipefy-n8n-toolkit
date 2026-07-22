@@ -1,0 +1,274 @@
+{
+  "name": "SCAFFOLD — Pipefy: attach file (presigned URL)",
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "Start (receives binary + card data)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -820,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "presign",
+      "name": "Create Presigned URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -600,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pipefy.com/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"mutation createPresignedUrl($organizationId: ID!, $fileName: String!) { createPresignedUrl(input: { organizationId: $organizationId, fileName: $fileName }) { url } }\",\n  \"variables\": {\n    \"organizationId\": \"{{ $json.organizationId || '__ORG_ID__' }}\",\n    \"fileName\": \"{{ $json.fileName || $binary.data.fileName }}\"\n  }\n}",
+        "options": {}
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "REPLACE_PIPE_CRED_ID",
+          "name": "pipe"
+        }
+      }
+    },
+    {
+      "id": "extract",
+      "name": "Extract file_key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Extract the S3 object key from the presigned URL.\n// plain split: no new URL (absent in the sandbox) and no regex (backslashes vanish in JSON transport).\nconst url = $input.item.json.data.createPresignedUrl.url;\n$input.item.json.file_key = url.split(\"?\")[0].split(\"://\")[1].split(\"/\").slice(1).join(\"/\");\nreturn $input.item;"
+      }
+    },
+    {
+      "id": "upload",
+      "name": "Upload S3 (PUT)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Create Presigned URL').item.json.data.createPresignedUrl.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "={{ $('Start (receives binary + card data)').first().binary.data.mimeType || 'application/octet-stream' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "={{ $('Start (receives binary + card data)').first().binary.data }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "attach",
+      "name": "Attach to card (updateCardField)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pipefy.com/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "=mutation {\n  updateCardField(input: {\n    card_id: \"{{ $('Start (receives binary + card data)').item.json.card_id }}\",\n    field_id: \"{{ $('Start (receives binary + card data)').item.json.field_id }}\",\n    new_value: [\"{{ $('Extract file_key').item.json.file_key }}\"]\n  }) { success }\n}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "REPLACE_PIPE_CRED_ID",
+          "name": "pipe"
+        }
+      }
+    },
+    {
+      "id": "err_trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -820,
+        320
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "err_slack",
+      "name": "error - slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -600,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/triggers/REPLACE_SLACK_TRIGGER_URL",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "=Error attaching a file (presigned URL): {{ $json.execution.url }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "Sticky Note",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        -300
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 250,
+        "content": "## Attach a file to a Pipefy card (presigned URL)\nReusable sub-workflow. Call it via **Execute Workflow** passing ONE item with:\n- **binary** `data` = the file (PDF etc.)\n- **json.card_id** = target card\n- **json.field_id** = slug of the **attachment** field\n- **json.fileName** (optional; otherwise uses `$binary.data.fileName`)\n- **json.organizationId** (optional; default `__ORG_ID__` — get it with `discovery.js`)\n\nRecipe (4 steps): createPresignedUrl → extract file_key → PUT to S3 → updateCardField."
+      }
+    },
+    {
+      "id": "Sticky Note1",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -200,
+        -260
+      ],
+      "parameters": {
+        "width": 360,
+        "height": 210,
+        "content": "### Non-obvious points\n- `createPresignedUrl` requires **organizationId**.\n- `updateCardField.new_value` is a **LIST** → `[\"<file_key>\"]`.\n- httpRequest/Code **don't forward the binary** → Upload references the binary from the **trigger** (`$('Start (receives binary + card data)').first().binary.data`).\n- file_key via `split` (no `new URL` — it's absent in the sandbox; no bucket hardcoded)."
+      }
+    },
+    {
+      "id": "Sticky Note2",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        430
+      ],
+      "parameters": {
+        "width": 540,
+        "height": 120,
+        "content": "⚠️ **SCAFFOLD not tested as a unit** — assembled from the pattern seen across many workflows. Import it, wire the `pipe` credential + the Slack URL, and do a **dry-run** (disable Upload/Attach) before trusting it."
+      }
+    },
+    {
+      "id": "sub_cfg_sticky",
+      "name": "Sticky Config",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        250
+      ],
+      "parameters": {
+        "width": 360,
+        "height": 110,
+        "content": "### Config? not here.\nThe sub-workflow receives the IDs (card_id, field_id, organizationId) from the **parent via input** — the Config lives in the calling flow. Centralizing IDs matters where they repeat; there are no hardcoded IDs here."
+      }
+    }
+  ],
+  "connections": {
+    "Start (receives binary + card data)": {
+      "main": [
+        [
+          {
+            "node": "Create Presigned URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Presigned URL": {
+      "main": [
+        [
+          {
+            "node": "Extract file_key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract file_key": {
+      "main": [
+        [
+          {
+            "node": "Upload S3 (PUT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload S3 (PUT)": {
+      "main": [
+        [
+          {
+            "node": "Attach to card (updateCardField)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "error - slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "active": false
+}
